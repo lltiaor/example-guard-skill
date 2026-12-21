@@ -21,9 +21,9 @@ description: "仅在用户明确指定使用本技能时启用，禁止根据任
 
 ### 1.1 确定扫描版本
 
-- 从项目的看护配置找到上游仓库、示例仓库和版本选择规则。用户指定版本时用指定版本，否则优先选最新正式 release。确认上游没有正式 release 时再用默认分支。查询失败时说明实际使用的版本及原因。
-- 主库和示例同仓时，从同一版本安装和取示例。分仓时分别确认主库版本和示例仓库的分支、提交。复盘历史 CI 时，以该轮实际检出的提交为准。
-- 记录主库和示例库的实际提交。清单有 `version` 字段时按项目约定更新，另行核实流水线实际检出的版本。
+`target_ref` 默认留空。通用工作流每轮重新查询上游，优先选择最新正式 release，没有正式 release 时取 `main` 的最新提交。若上游没有 `main`，将 `default_branch` 设为实际默认分支。查询失败须报告原因，不得沿用上轮版本。
+
+扫描与 A2/A3 运行使用同一版本。示例分仓时，扫描示例仓库默认分支的最新提交。记录各仓库实际检出的 SHA。
 
 ### 1.2 先盘点文件，再写扫描规则
 
@@ -82,6 +82,8 @@ unsupported: []
 
 **编写每个示例的 setup 和 run 函数时，应参考上游仓库中对应的原版 example，按照其 README、启动脚本和配置文件中的依赖要求、启动方式及执行流程进行实现。**
 
+**每个项目的看护代码只写在 `setup_example.sh` 和 `run_example.sh` 中。** 不另建公共模块、辅助脚本或测试脚本，也不在运行时生成这些文件。需要 Python 时，在对应函数内用 `python -c` 或 heredoc 内联执行。
+
 每个 `supported` 条目有且只有一对独立函数。`profile` 是这条用例的配置标识，函数名使用相同标识，便于从清单定位到实现。
 
 | 清单中的 profile | `setup_example.sh` | `run_example.sh` |
@@ -89,10 +91,12 @@ unsupported: []
 | `sft_train` | `setup_sft_train()` | `run_sft_train()` |
 | `sft_eval` | `setup_sft_eval()` | `run_sft_eval()` |
 
-1. **setup 负责准备**。在对应函数中声明该例依赖及版本、模型和数据集、所需文件、预处理和环境变量。先检查镜像已有运行栈，避免安装某一例的库时替换已验证的 NPU 基础依赖。确认导入的被测项目来自目标版本。
+1. **setup 负责准备**。在对应函数中声明该例依赖及版本、模型和数据集、所需文件、预处理和环境变量。先检查镜像已有运行栈，避免替换已验证的 NPU 基础依赖。
+   - 直接从 `$TARGET_ROOT` 安装或加载本轮检出的项目，从 `$EXAMPLES_ROOT` 读取示例。确认实际导入的代码与本轮提交一致，无需重新查询版本或拉取源码。
+   - 工作流、清单和 setup/run 脚本不得写死被测项目的版本号、标签或提交 SHA。第三方依赖可按需固定版本。
 2. **run 负责执行与验收**。在对应函数中指定工作目录、设备、进程数、启动命令、规模参数、输出位置和成功判据。使用 setup 已准备的输入，避免再次安装或下载。
 3. **入口只负责分派**。用明确的映射或 `case` 选择函数。若调度器只传路径，先映射到对应 profile。同一路径有多个配置时还需传递配置标识，遇到歧义或未知条目立即报错。跨步骤传值使用当前 CI 支持的环境文件或作业私有文件。
-4. **只提取真正通用的操作**。例如加载 NPU 基础栈、验证设备、缓存查找和下载。模型选择、依赖版本、启动参数和验收仍由各自函数决定。相似用例可以调用同一辅助函数，每条都要保留独立入口。
+4. **在脚本内复用公共函数**。加载 NPU 基础栈、验证设备、查找缓存和下载等通用操作可在对应脚本内提取为函数。模型选择、依赖版本、启动参数和验收仍由各用例的独立函数决定。
 
 ### 允许调整的边界
 
@@ -121,6 +125,7 @@ unsupported: []
 | 模型、数据集与版本 | [模型库](https://ascend-gha-runners.github.io/docs/Model-Library/) · [各集群台账](https://github.com/ascend-gha-runners/sync-tools/tree/main/model-library) |
 | 软件包缓存与代理 | [缓存服务](https://ascend-gha-runners.github.io/docs/feature/) · [GitHub 代理](https://github.com/ascend-gha-runners/docs/blob/main/docs/action_test/self-hosted-validation-report.md) · [缓存审计策略](https://ascend-gha-runners.github.io/docs/cache-audit-strategy-zh/) |
 | 排队、失联、网络或挂载异常 | [常见故障](https://ascend-gha-runners.github.io/docs/error-types-zh/) · [基础设施测试大盘](https://ascend-gha-runners.github.io/test/) |
+| Job 容器的创建、挂载、执行、文件同步与清理 | [runner-container-hooks](https://github.com/opensourceways/runner-container-hooks) · [Kubernetes 实现](https://github.com/opensourceways/runner-container-hooks/tree/main/packages/k8s/src) |
 
 在路由表的 `map_by_repo["Ascend/docs"]` 下按完整 Runner 标签查候选集群。同一标签可能调度到不同集群。实际挂载、可用空间、代理和网络表现以当前作业为准。
 
@@ -138,11 +143,9 @@ pip、uv 优先使用集群提供的软件包缓存服务，核对实际索引�
 
 ### 4.4 临时目录与清理
 
-模型权重、数据集和 checkpoint 等大文件优先考虑 `$RUNNER_TEMP`（通常为 `/__w/_temp`），小文件可用 `/tmp`。核对挂载、可用空间和配额后创建作业私有目录。setup 准备一次，run 和各 rank 复用已校验的文件。
+大文件优先放在 `$RUNNER_TEMP`（通常为 `/__w/_temp`）下的作业私有目录，小文件可用 `/tmp`。setup 准备并校验一次，run 和各 rank 复用。
 
-- **运行中**，及时清理下载残片和不再使用的大文件。
-- **自动清理**。Runner 在作业开始和结束时尝试清空 [`$RUNNER_TEMP`](https://docs.github.com/en/actions/reference/workflows-and-actions/variables)，权限不足时可能有残留。
-- **退出时**，确认 Runner 或 Pod 会自动回收的目录无需另写清理逻辑。否则，收集日志和产物后只清理本作业的私有目录，保留原始退出码。勿沿软链接删除共享文件。
+`/__w` 默认使用 `emptyDir` 临时卷。Job Pod 删除时，卷内文件自动回收，无需为每个示例编写退出清理逻辑。**运行中仍需及时清理下载残片和不再使用的大文件。**
 
 ### 4.5 模型和数据集预置
 
@@ -156,6 +159,8 @@ pip、uv 优先使用集群提供的软件包缓存服务，核对实际索引�
 
 ### 提交试跑前
 
+- [ ] 核对变更文件和调用链，确认除 setup 和 run 外没有新增或动态生成其他看护脚本。
+- [ ] 核对工作流的版本选择、代码检出和安装命令，确认上游更新后无需手动修改版本号。
 - [ ] 对账时列出排除前候选数、排除数、最终扫描数、登记路径数及两类条目数。`missing` 是已扫描但未登记的路径，应清零。`unmatched` 是已登记但未在扫描中找到的路径，逐条解释或清理。同一入口的多种配置按路径去重后对账，按配置分别调度。
 - [ ] 按 `path → profile → setup_<profile>() → run_<profile>()` 逐条检查，确保没有漏分派、共用入口、重名或失效函数。检查 A2/A3 矩阵、脚本语法、运行目录、参数传递、缓存命中与未命中路径，以及失败退出码。确认上游工作树没有改动。
 - [ ] 超时覆盖冷启动、下载、编译、顺序执行的各阶段和清理。为耗时任务输出阶段、进度和耗时。外层总超时应大于内部各阶段可能的累计执行时间。
