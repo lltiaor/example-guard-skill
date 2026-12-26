@@ -123,7 +123,9 @@ pip、uv 沿用集群索引和代理，必要时回退到公共镜像。GitHub �
 
 ### 4.4 临时目录与清理
 
-大文件优先放在 `$RUNNER_TEMP`（通常为 `/__w/_temp`）下的作业私有目录，小文件可用 `/tmp`。setup 准备并校验一次，run 和各 rank 复用。
+setup 用 `mktemp -d "${GITHUB_WORKSPACE:?}/.example.XXXXXXXX"` 创建作业私有目录，存放大文件和软链接。资源只准备并校验一次，通过 `$GITHUB_ENV` 传递目录路径，供 run 和各 rank 复用。
+
+Runner 会在脚本步骤间同步 `$RUNNER_TEMP`（通常为 `/__w/_temp`），不要在其中存放大文件或软链接。小型临时文件可用 `/tmp`。
 
 `/__w` 默认使用 `emptyDir` 临时卷。Job Pod 删除时，卷内文件自动回收，无需为每个示例编写退出清理逻辑。**运行中仍需及时清理下载残片和不再使用的大文件。**
 
