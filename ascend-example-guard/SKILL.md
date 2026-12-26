@@ -108,9 +108,9 @@ unsupported:
 
 ### 4.2 模型和数据集缓存
 
-试跑前按第 4.1 节核对 A2/A3 预置情况。setup 优先用 [Hugging Face](https://huggingface.co/docs/huggingface_hub/en/guides/download) 和 [ModelScope](https://github.com/modelscope/modelscope_hub) 原生 SDK 查缓存、预估下载量和补齐文件。
+试跑前按第 4.1 节核对 A2/A3 预置情况。Ascend/docs 默认从 `$HOME/.cache/huggingface/hub` 和 `$HOME/.cache/modelscope/hub` 查询集群预置模型。挂载路径有差异时以 Runner 官方配置为准。
 
-**共享缓存只读，不自行挂载。** 核对版本和文件完整性，命中后离线复用。仅将缺失或损坏的文件按第 4.3 节下载到作业私有目录。
+**共享缓存只读，不自行挂载或遍历其他目录。** setup 优先用 [Hugging Face](https://huggingface.co/docs/huggingface_hub/en/guides/download) 和 [ModelScope](https://github.com/modelscope/modelscope_hub) 原生 SDK 离线查询，核对版本和完整性后复用。仅对缺失或损坏的文件用 SDK 预估下载量，按第 4.3 节补齐到作业私有目录。
 
 不自行替换模型。仅在不影响验证目标时裁剪上游指定的真实数据集，保留格式、字段、标签、任务类型和关键样本特征，保证完整 batch。不得挑选简单样本或裁剪要求全量评测的数据集。
 
